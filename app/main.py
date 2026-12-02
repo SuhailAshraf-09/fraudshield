@@ -13,10 +13,23 @@ from sqlalchemy.orm import Session
 
 from .config import settings
 from .database import Base, engine, get_db
-from .models import Alert, Prediction, Transaction, User
+from .models import Alert, BankAccount, Prediction, Transaction, User
+from .payments import router as payments_router
 from .risk import assess, MODEL_VERSION
-from .schemas import AlertUpdate, LoginRequest, RegisterRequest, PredictionRequest, PredictionResponse, UserPublic
+from .schemas import AlertUpdate, LoginRequest, RegisterRequest, PredictionRequest, PredictionResponse, ResolveResponse, UserPublic
 from .security import current_user, hash_password, issue_token, reviewer_or_admin, verify_password
+
+
+def _norm_phone(value: str | None) -> str | None:
+    """Normalize an Indian mobile number to bare 10 digits (+91 / 0 / spaces stripped)."""
+    if not value:
+        return None
+    digits = "".join(ch for ch in value if ch.isdigit())
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
+    return digits or None
 
 
 @asynccontextmanager
@@ -29,7 +42,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="FraudShield AI Backend", version="0.1.0", lifespan=lifespan,
               description="Python/FastAPI prototype. Fraud outputs are demonstration risk indices, not calibrated probabilities.")
 app.add_middleware(CORSMiddleware, allow_origins=list(settings().cors_origins), allow_credentials=False,
-                   allow_methods=["GET", "POST", "PATCH"], allow_headers=["Authorization", "Content-Type"])
+                   allow_methods=["GET", "POST", "PATCH", "DELETE"], allow_headers=["Authorization", "Content-Type"])
+app.include_router(payments_router)
 
 
 @app.get("/api/v1/health/live", tags=["Operations"])
@@ -48,25 +62,38 @@ def health_ready(db: Session = Depends(get_db)):
 
 @app.post("/api/v1/auth/login", tags=["Authentication"])
 def login(body: LoginRequest, db: Session = Depends(get_db)):
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+    phone = _norm_phone(body.phone) if body.phone else None
+    email = body.email.strip().lower() if body.email else None
+    if phone:
+        user = db.scalar(select(User).where(User.phone == phone))
+    elif email:
+        user = db.scalar(select(User).where(User.email == email))
+    else:
+        user = None
     if not user or not verify_password(body.password, user.password_hash):
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid email or password")
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid mobile number/email or password")
     return issue_token(user)
 
 
 @app.post("/api/v1/auth/register", response_model=UserPublic, tags=["Authentication"])
 def register(body: RegisterRequest, db: Session = Depends(get_db)):
-    email = body.email.strip().lower()
-    if not email or "@" not in email:
-        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Valid email required")
+    phone = _norm_phone(body.phone)
+    email = (body.email or "").strip().lower() or (f"{phone}@mobile.fraudshield" if phone else "")
+    if phone and (len(phone) != 10 or not phone.isdigit()):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Enter a valid 10-digit mobile number")
+    if not phone and (not email or "@" not in email):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Mobile number or valid email required")
     if db.scalar(select(User).where(User.email == email)):
         raise HTTPException(status.HTTP_409_CONFLICT, "User with this email already exists")
+    if phone and db.scalar(select(User).where(User.phone == phone)):
+        raise HTTPException(status.HTTP_409_CONFLICT, "This mobile number is already registered")
     try:
         pw_hash = hash_password(body.password)
     except ValueError as e:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(e))
     user = User(
         email=email,
+        phone=phone,
         role=body.role if body.role in {"admin", "reviewer", "analyst"} else "analyst",
         password_hash=pw_hash,
     )
@@ -74,6 +101,34 @@ def register(body: RegisterRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(user)
     return user
+
+
+@app.get("/api/v1/resolve", response_model=ResolveResponse, tags=["Payments & Banking"])
+def resolve_recipient(identifier: str = Query(..., min_length=3, max_length=120),
+                      db: Session = Depends(get_db), user: User = Depends(current_user)):
+    """Resolve a UPI ID or mobile number to the recipient's details (UPI-app style)."""
+    ident = identifier.strip()
+    phone = _norm_phone(ident)
+    target_user: User | None = None
+    acc: BankAccount | None = None
+    if phone and len(phone) == 10:
+        target_user = db.scalar(select(User).where(User.phone == phone))
+        if target_user:
+            acc = db.scalar(select(BankAccount).where(BankAccount.user_id == target_user.id, BankAccount.is_primary.is_(True))) \
+                or db.scalar(select(BankAccount).where(BankAccount.user_id == target_user.id))
+    elif "@" in ident:
+        acc = db.scalar(select(BankAccount).where(BankAccount.upi_id == ident.lower()))
+        if acc:
+            target_user = db.get(User, acc.user_id)
+    if not target_user:
+        return ResolveResponse(found=False)
+    return ResolveResponse(
+        found=True,
+        name=(acc.account_holder_name if acc else (target_user.email.split("@")[0])),
+        upi_id=acc.upi_id if acc else None,
+        phone=target_user.phone,
+        bank_name=acc.bank_name if acc else None,
+    )
 
 
 

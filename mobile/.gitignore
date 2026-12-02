@@ -1,0 +1,14 @@
+node_modules/
+.expo/
+dist/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/.cxx/
+ios/Pods/
+ios/build/
+*.apk
+*.aab
+*.ipa
+*.hprof
+.DS_Store

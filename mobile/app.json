@@ -1,0 +1,47 @@
+{
+  "expo": {
+    "name": "FraudShield Pay",
+    "slug": "fraudshield-pay",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "scheme": "fraudshieldpay",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0B1220"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.fraudshield.pay",
+      "infoPlist": {
+        "NSCameraUsageDescription": "FraudShield Pay needs camera access to scan UPI & merchant QR codes."
+      }
+    },
+    "android": {
+      "package": "com.fraudshield.pay",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon.png",
+        "backgroundColor": "#02102C"
+      },
+      "permissions": [
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow FraudShield Pay to access your camera to scan QR codes."
+        }
+      ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "65db0f68-49e5-4b0f-bc22-2045da03d2e6"
+      }
+    }
+  }
+}

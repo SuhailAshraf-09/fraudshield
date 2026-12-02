@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "631830398076",
+    "project_id": "fraudsheild-5f950",
+    "storage_bucket": "fraudsheild-5f950.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:631830398076:android:38a6ec6f5002429a16f5f9",
+        "android_client_info": {
+          "package_name": "com.fraud.sheild.com"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCT-2yW2rWjebzfYxbrmWggKEdF90BA8Kk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
